@@ -14,6 +14,24 @@ K3S_INSTALL_EXEC="--disable=traefik --node-ip=$SERVER_IP"
 
 log_output "${BLUE}=== K3s Installation ===${NC}\n"
 
+# Step 0: Install the patched containerd AppArmor profile.
+# containerd's stock profile blocks signals between container processes on
+# Ubuntu 26.04 kernels (ADR-0002). This must happen before k3s starts:
+# containerd only loads its own profile if none by that name is loaded.
+log_output "${YELLOW}Step 0: Installing containerd AppArmor Profile${NC}"
+
+ssh \
+  -o ConnectTimeout=$SSH_TIMEOUT \
+  -o StrictHostKeyChecking=no \
+  -o UserKnownHostsFile=/dev/null \
+  -o LogLevel=QUIET \
+  "$SSH_USER@$SERVER_IP" \
+  "sudo tee /etc/apparmor.d/cri-containerd.apparmor.d > /dev/null && sudo apparmor_parser -r /etc/apparmor.d/cri-containerd.apparmor.d" \
+  < "$PROJECT_DIR/provision/files/cri-containerd.apparmor.d" \
+  >> "$LOG_FILE" 2>&1 \
+  && log_output "${GREEN}✓ AppArmor profile installed and loaded${NC}" \
+  || { log_output "${RED}✗ Failed to install AppArmor profile${NC}"; exit 1; }
+
 # Step 1: Write k3s config and graceful shutdown configuration.
 # In k3s v1.36+ (K8s 1.35+), shutdown-grace-period is no longer a CLI flag —
 # it must live in a KubeletConfiguration drop-in. The kubelet config-dir is

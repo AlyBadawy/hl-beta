@@ -59,6 +59,11 @@ Idempotent — safe to re-run.
 Installs k3s `v1.36.1+k3s1` with Traefik disabled, waits for readiness, and copies
 kubeconfig locally to `~/.kube/config`.
 
+Before k3s starts, it installs a patched containerd AppArmor profile from
+`provision/files/`. Without it, container processes can't signal each other on
+Ubuntu 26.04 and ingress and Postgres fail. See
+[ADR-0002](../docs/ADR-0002-containerd-apparmor-override.md).
+
 ### Step 5: `configure-cluster`
 
 Creates a `cluster-config` namespace and ConfigMap (domain, NAS paths, admin email,
