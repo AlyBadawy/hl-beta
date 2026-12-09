@@ -41,13 +41,25 @@ server:
         appArmorProfile:
           type: Unconfined
 
+  # The readiness probe runs `vault status` inside the container, so it shares
+  # this CPU limit. At 250m it was throttled and took 2.5-3.2s against the
+  # chart's 3s probe timeout, flapping the pod Ready/NotReady (and dropping it
+  # from the `vault` Service, which breaks ESO).
   resources:
     requests:
       cpu: 50m
       memory: 128Mi
     limits:
-      cpu: 250m
+      cpu: 500m
       memory: 128Mi
+
+  readinessProbe:
+    enabled: true
+    failureThreshold: 3
+    initialDelaySeconds: 5
+    periodSeconds: 5
+    successThreshold: 1
+    timeoutSeconds: 10
 
   # Ingress is managed via ingress.yaml to stay consistent with the rest of
   # the cluster (standalone nginx Ingress resource + cert-manager annotation).

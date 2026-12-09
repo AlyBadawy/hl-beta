@@ -44,14 +44,14 @@ See Architecture Decision Records in `docs/ADR-*.md` for detailed rationale.
    (`file` storage backend — chosen because it doesn't rely on the mmap/byte-range
    locking that Vault's `raft` backend needs, which NFS handles poorly).
 
-8. **Auto-unseal CronJob** — `vault-auto-unseal` runs every minute in the `security` namespace.
-   It checks Vault's TCP port with `nc`, then runs `timeout 5 vault status` (the timeout
+8. **Auto-unseal CronJob** — `vault-auto-unseal` runs every 2 minutes in the `security` namespace.
+   It checks Vault's TCP port with `nc`, then runs `timeout 10 vault status` (the timeout
    guards against Vault being briefly unreachable right after a restart — kills the check
-   and retries next minute). Exit code 2 = sealed → unseal; 0 = already unsealed; anything
+   and retries next run). Exit code 2 = sealed → unseal; 0 = already unsealed; anything
    else = not ready, retry. The unseal key is stored in the `vault-unseal-key` Secret in
    the `security` namespace.
 
-9. **ESO recovery CronJob** — `eso-recovery` runs every minute alongside the unseal CronJob.
+9. **ESO recovery CronJob** — `eso-recovery` runs every minute, alongside the unseal CronJob (every 2 minutes).
    It checks if `vault-0` is ready (Vault's readiness probe fails when sealed, so `ready=true`
    means unsealed) and if the `k8s-secrets` ClusterSecretStore is degraded. When Vault comes
    back but ESO is still in exponential backoff, the job restarts the three ESO deployments in
@@ -60,7 +60,7 @@ See Architecture Decision Records in `docs/ADR-*.md` for detailed rationale.
 
 10. **Full post-reboot recovery is automatic** — After a reboot the sequence is:
     1. Vault pod starts sealed; ESO enters backoff (store degraded)
-    2. `vault-auto-unseal` retries every minute until Vault's NFS-backed PVC mounts and
+    2. `vault-auto-unseal` retries every 2 minutes until Vault's NFS-backed PVC mounts and
        the pod is reachable
     3. Vault unseals; `vault-0` becomes Ready
     4. `eso-recovery` detects Vault ready + store degraded → restarts ESO

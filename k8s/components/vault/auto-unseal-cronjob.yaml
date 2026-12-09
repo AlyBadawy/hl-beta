@@ -9,12 +9,14 @@ metadata:
 spec:
   schedule: "*/2 * * * *"
   concurrencyPolicy: Replace
-  successfulJobsHistoryLimit: 1
-  failedJobsHistoryLimit: 1
+  # Keep enough finished jobs (and their logs) to cover a slow boot: the old
+  # 10s TTL deleted the logs before we could see why runs didn't unseal.
+  successfulJobsHistoryLimit: 15
+  failedJobsHistoryLimit: 5
   jobTemplate:
     spec:
       activeDeadlineSeconds: 50
-      ttlSecondsAfterFinished: 10
+      ttlSecondsAfterFinished: 86400
       template:
         spec:
           restartPolicy: Never
@@ -24,20 +26,23 @@ spec:
               command: ["/bin/sh", "-c"]
               args:
                 - |
+                  log() { echo "$(date -u +%FT%TZ) $*"; }
                   VAULT_HOST=$(echo "$VAULT_ADDR" | sed 's|http://||' | cut -d: -f1)
                   VAULT_PORT=$(echo "$VAULT_ADDR" | sed 's|http://||' | cut -d: -f2)
-                  if ! nc -z -w 5 "$VAULT_HOST" "$VAULT_PORT" 2>/dev/null; then
-                    echo "Vault port not reachable — will retry next run"
+                  if ! nc -z -w 5 "$VAULT_HOST" "$VAULT_PORT"; then
+                    log "Vault port not reachable (nc failed) — will retry next run"
                     exit 0
                   fi
-                  timeout 5 vault status 2>/dev/null; STATUS=$?
+                  # 124 = timeout killed `vault status`; 2 = sealed; 0 = unsealed.
+                  timeout 10 vault status; STATUS=$?
+                  log "vault status exit code: $STATUS"
                   if [ "$STATUS" -eq 2 ]; then
-                    echo "Vault is sealed — unsealing"
+                    log "Vault is sealed — unsealing"
                     vault operator unseal "$UNSEAL_KEY"
                   elif [ "$STATUS" -eq 0 ]; then
-                    echo "Vault is unsealed — nothing to do"
+                    log "Vault is unsealed — nothing to do"
                   else
-                    echo "Vault not ready yet (status $STATUS) — will retry next run"
+                    log "Vault not ready yet (status $STATUS) — will retry next run"
                     exit 0
                   fi
               env:
@@ -53,5 +58,5 @@ spec:
                   cpu: 10m
                   memory: 16Mi
                 limits:
-                  cpu: 50m
+                  cpu: 200m
                   memory: 32Mi
